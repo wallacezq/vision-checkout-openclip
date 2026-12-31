@@ -111,6 +111,7 @@ See `requirements.txt` for the full dependency list.
 - Python 3.10+ recommended
 - A working environment for PyTorch + OpenVINO (CPU works; GPU depends on your OpenVINO setup)
 - `product_prices.csv` present at the repo root
+- *(Optional, DL Streamer vision backend)* Intel DL Streamer **2026.3.0** — see [Install Intel DL Streamer 2026.3.0](#install-intel-dl-streamer-202630)
 
 ### Install
 
@@ -185,6 +186,143 @@ no `gstgva` package are required**, so the backend works under any modern Python
 - Switching to the DL Streamer backend first checks that the runtime is
   installed and that `gvaclassify` is discoverable, and reports a clear message
   in the UI if it is not.
+
+### Install Intel DL Streamer 2026.3.0
+
+This app shells out to the host `gst-launch-1.0`, so install the **native**
+runtime (not only the Docker image). Use release **2026.3.0**
+([tag `v2026.3.0`](https://github.com/open-edge-platform/dlstreamer/releases/tag/v2026.3.0)).
+Upstream install guides:
+
+- [Ubuntu](https://github.com/open-edge-platform/dlstreamer/blob/v2026.3.0/docs/user-guide/install/install_guide_ubuntu.md)
+- [Windows](https://github.com/open-edge-platform/dlstreamer/blob/v2026.3.0/docs/user-guide/install/install_guide_windows.md)
+
+Supported hosts for 2026.3.0: **Ubuntu 22.04 / 24.04 / 26.04** and **Windows 11 x64**.
+WSL is not a supported platform in this release. Python bindings (`gi` / `gstgva`)
+are **not** required for this app.
+
+#### Ubuntu (APT, pin `2026.3.0`)
+
+1. Install GPU/NPU drivers with the prerequisites script from the same tag
+   (CPU-only inference can skip this, but GPU/NPU and VA decode need it):
+
+```bash
+mkdir -p ~/intel/dlstreamer_gst
+cd ~/intel/dlstreamer_gst
+wget -O DLS_install_prerequisites.sh \
+  https://raw.githubusercontent.com/open-edge-platform/dlstreamer/v2026.3.0/scripts/DLS_install_prerequisites.sh
+chmod +x DLS_install_prerequisites.sh
+./DLS_install_prerequisites.sh
+```
+
+Log out and back in if the script says your user was added to `render` / `video`.
+
+2. Add the DL Streamer APT repository. Pick the line that matches the OS
+   (`ubuntu22`, `ubuntu24`, or `ubuntu26`):
+
+```bash
+sudo -E wget -O- https://apt.repos.intel.com/edgeai/dlstreamer/GPG-PUB-KEY-INTEL-DLS.gpg \
+  | sudo tee /usr/share/keyrings/dls-archive-keyring.gpg > /dev/null
+
+# Ubuntu 24.04 (use ubuntu22 / ubuntu26 on those releases)
+echo "deb [signed-by=/usr/share/keyrings/dls-archive-keyring.gpg] https://apt.repos.intel.com/edgeai/dlstreamer/ubuntu24 ubuntu24 main" \
+  | sudo tee /etc/apt/sources.list.d/intel-dlstreamer.list
+```
+
+If an older `intel-openvino` APT repo is still configured, remove it — 2026.3.0
+no longer uses it:
+
+```bash
+sudo rm -f /etc/apt/sources.list.d/intel-openvino*.list
+sudo apt remove -y openvino* libopenvino-* python3-openvino*
+sudo apt-get autoremove -y
+```
+
+3. Install OpenVINO GenAI **2026.5.0** (the runtime `intel-dlstreamer` 2026.3.0
+   links against). It is not bundled in the Debian package.
+
+```bash
+sudo mkdir -p /opt/intel
+cd /tmp
+
+# Ubuntu 24.04 — swap the archive name for ubuntu22 or ubuntu26
+wget -O- https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5/linux/openvino_genai_ubuntu24_2026.5.0.0_x86_64.tar.gz | tar -xz
+sudo mv openvino_genai_ubuntu24_2026.5.0.0_x86_64 /opt/intel/openvino_genai
+
+sudo ln -sfn /opt/intel/openvino_genai /opt/intel/openvino
+echo "/opt/intel/openvino/runtime/lib/intel64" | sudo tee /etc/ld.so.conf.d/openvino.conf > /dev/null
+sudo ldconfig
+```
+
+4. Install DL Streamer and pin the package to **2026.3.0**:
+
+```bash
+sudo apt update
+sudo apt-get install -y intel-dlstreamer=2026.3.0
+```
+
+5. **Update `~/.bashrc` with the DL Streamer environment variables** from the
+   upstream install guide, then open a new shell. Do not skip this step —
+   `gst-launch-1.0` and the `gvaclassify` plugins are not on `PATH` /
+   `GST_PLUGIN_PATH` until those exports are loaded.
+
+   Follow **(Optional) Step 6: Post installation steps** in the
+   [Ubuntu install guide for 2026.3.0](https://github.com/open-edge-platform/dlstreamer/blob/v2026.3.0/docs/user-guide/install/install_guide_ubuntu.md#optional-step-6-post-installation-steps).
+   Copy the export block for your Ubuntu release (22.04, 24.04, or 26.04) into
+   `~/.bashrc`, then:
+
+```bash
+source ~/.bashrc
+gst-inspect-1.0 gvaclassify
+gst-inspect-1.0 gvametaconvert
+gst-inspect-1.0 gvametapublish
+```
+
+   For the current terminal only, the same guide also allows:
+
+```bash
+source /opt/intel/dlstreamer/scripts/setup_dls_env.sh
+```
+
+   That does not persist. Start this app from a shell where `~/.bashrc` has
+   already applied those variables.
+
+#### Windows 11 (installer `dlstreamer-2026.3.0-win64.exe`)
+
+1. Update Intel GPU and NPU drivers with
+   [Intel Driver & Support Assistant](https://www.intel.com/content/www/us/en/support/detect.html).
+2. Download the 2026.3.0 installer from the release assets:
+   [dlstreamer-2026.3.0-win64.exe](https://github.com/open-edge-platform/dlstreamer/releases/download/v2026.3.0/dlstreamer-2026.3.0-win64.exe).
+3. Run the installer. Accept the MIT license. The default location is
+   `%ProgramFiles%\Intel\dlstreamer`.
+4. Choose **Typical** (or **Full**). Typical installs GStreamer (MSVC x64), the
+   DL Streamer runtime, and user environment variables. Uninstall any MinGW or
+   32-bit GStreamer first — those builds are incompatible.
+5. Close and reopen the terminal so the new user variables are picked up. The
+   installer sets (default paths):
+
+| Variable | Value |
+|---|---|
+| `DLSTREAMER_DIR` | `C:\Program Files\Intel\dlstreamer` |
+| `GST_PLUGIN_PATH` | `C:\Program Files\Intel\dlstreamer\bin` |
+| `PATH` | `C:\Program Files\gstreamer\1.0\msvc_x86_64\bin` and `C:\Program Files\Intel\dlstreamer\bin` |
+
+For the current PowerShell session only, you can also run:
+
+```powershell
+& "$env:DLSTREAMER_DIR\scripts\setup_dls_env.ps1"
+```
+
+6. Confirm the elements this app calls:
+
+```powershell
+gst-inspect-1.0 gvaclassify
+gst-inspect-1.0 gvametaconvert
+gst-inspect-1.0 gvametapublish
+```
+
+Do **not** install pip `PyGObject` for this backend. The app drives
+`gst-launch-1.0` directly and does not use `gi` / `gstgva`.
 
 ### Requirements & environment
 
